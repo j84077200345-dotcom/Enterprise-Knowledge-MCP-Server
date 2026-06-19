@@ -1,7 +1,7 @@
 """FastAPI 應用程式進入點。
 
-提供健康檢查端點，並將 Remote MCP server 掛載於 ``/mcp`` 之下。
-REST 文件管理端點於後續加入。
+對外提供 REST 介面（健康檢查、文件上傳與管理），
+並將 Remote MCP server 掛載於 ``/mcp`` 之下。
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import logging
 from fastapi import FastAPI
 
 from app import __version__
+from app.api.documents import router as documents_router
 from app.config import get_settings
 from app.mcp_server import mcp
 
@@ -34,6 +35,9 @@ def create_app() -> FastAPI:
     async def health() -> dict[str, str]:
         """存活探測（liveness probe）。"""
         return {"status": "ok", "service": settings.app_name, "version": __version__}
+
+    # REST 路由
+    app.include_router(documents_router)
 
     # Remote MCP server 掛載於 /mcp
     app.mount("/mcp", mcp_app)
