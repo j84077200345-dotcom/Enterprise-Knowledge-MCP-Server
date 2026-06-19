@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 虛擬環境（隨附於本機，不進版控）
+kb_mcp_env/
+
+# 執行期資料／索引（非原始碼）
+chroma_storage/
+data/
+
+# 環境變數／密鑰
+.env
+
+# Claude Code 本機設定（含機器相依的絕對路徑與權限，不進版控）
+.claude/

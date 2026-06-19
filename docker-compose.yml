@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Chroma runs embedded in-process; data persists in the mounted volume.
+      - CHROMA_PERSIST_DIR=/data/chroma_storage
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - chroma_storage:/data/chroma_storage
+
+volumes:
+  chroma_storage:
