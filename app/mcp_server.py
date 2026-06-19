@@ -1,24 +1,68 @@
 """Remote MCP server（FastMCP）。
 
-先建立 FastMCP server 骨架，並提供一個 ``health`` 工具作為存活檢查。
-搜尋／文件相關的工具與 resources 於後續步驟加入。
+透過 MCP 對外提供知識庫能力：
+
+  * ``search_documents`` — 混合（稠密 + BM25）chunk 搜尋，
+  * ``list_documents``   — 已索引文件的目錄，
+  * ``get_document``     — 文件層級的中繼資料，
+  * ``get_chunk``        — 單一 chunk 的完整內容 + 中繼資料，
+  * ``health``           — 存活檢查。
+
+MCP resources（``documents://...``）於後續步驟加入。
 """
 
 from __future__ import annotations
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 
 from app.config import get_settings
+from app.services.retriever import get_retriever
+from app.services.vector_store import get_vector_store
 
 settings = get_settings()
 
 mcp: FastMCP = FastMCP(
     name=settings.app_name,
     instructions=(
-        "Enterprise document knowledge base. Tools for searching and retrieving "
-        "document chunks and metadata are added in later steps."
+        "Enterprise document knowledge base. Use the provided tools to search "
+        "and retrieve chunks, documents, and metadata from ingested DOCX/PDF/PPTX "
+        "files."
     ),
 )
+
+
+def search_documents(query: str, top_k: int = 5) -> dict:
+    """在知識庫中搜尋最相關的 chunk。
+
+    Args:
+        query: 自然語言或關鍵字查詢（中文／英文）。
+        top_k: 最多回傳的 chunk 數量。
+    """
+    results = get_retriever().search(query, top_k=top_k)
+    return {"results": [r.model_dump() for r in results]}
+
+
+def list_documents() -> dict:
+    """列出知識庫中目前已索引的所有文件。"""
+    documents = get_vector_store().list_documents()
+    return {"documents": [d.model_dump() for d in documents]}
+
+
+def get_document(document_id: str) -> dict:
+    """回傳文件層級的中繼資料（chunk 數量、頁碼／投影片範圍）。"""
+    summary = get_vector_store().get_document_summary(document_id)
+    if summary is None:
+        raise ToolError(f"Document '{document_id}' not found.")
+    return summary.model_dump()
+
+
+def get_chunk(chunk_id: str) -> dict:
+    """依 id 回傳單一 chunk 的完整內容與中繼資料。"""
+    chunk = get_vector_store().get(chunk_id)
+    if chunk is None:
+        raise ToolError(f"Chunk '{chunk_id}' not found.")
+    return chunk.model_dump(exclude={"score"})
 
 
 def health() -> dict[str, str]:
@@ -26,5 +70,6 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": settings.app_name}
 
 
-# 將純函式註冊為 MCP 工具（具副作用；函式名稱仍可直接呼叫，方便測試）。
-mcp.tool(health)
+# 將上述純函式註冊為 MCP 工具（具副作用；函式名稱仍可直接呼叫，方便測試）。
+for _tool in (search_documents, list_documents, get_document, get_chunk, health):
+    mcp.tool(_tool)
