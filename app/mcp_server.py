@@ -2,19 +2,19 @@
 
 透過 MCP 對外提供知識庫能力：
 
-  * ``search_documents`` — 混合（稠密 + BM25）chunk 搜尋，
-  * ``list_documents``   — 已索引文件的目錄，
-  * ``get_document``     — 文件層級的中繼資料，
-  * ``get_chunk``        — 單一 chunk 的完整內容 + 中繼資料，
+  * ``search_documents`` — 混合（稠密 + BM25）chunk 搜尋,
+  * ``list_documents``   — 已索引文件的目錄,
+  * ``get_document``     — 文件層級的中繼資料,
+  * ``get_chunk``        — 單一 chunk 的完整內容 + 中繼資料,
   * ``health``           — 存活檢查。
 
-MCP resources（``documents://...``）於後續步驟加入。
+並提供 MCP resources（``documents://...``）以 URI 取用文件。
 """
 
 from __future__ import annotations
 
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import ResourceError, ToolError
 
 from app.config import get_settings
 from app.services.retriever import get_retriever
@@ -73,3 +73,30 @@ def health() -> dict[str, str]:
 # 將上述純函式註冊為 MCP 工具（具副作用；函式名稱仍可直接呼叫，方便測試）。
 for _tool in (search_documents, list_documents, get_document, get_chunk, health):
     mcp.tool(_tool)
+
+
+# --- MCP resources -----------------------------------------------------------
+
+
+def resource_all_documents() -> dict:
+    """Resource ``documents://all`` — 所有已索引文件的完整目錄。"""
+    documents = get_vector_store().list_documents()
+    return {"documents": [d.model_dump() for d in documents]}
+
+
+def resource_get_document(document_id: str) -> dict:
+    """Resource ``documents://{document_id}`` — 單一文件及其所有 chunk。"""
+    store = get_vector_store()
+    summary = store.get_document_summary(document_id)
+    if summary is None:
+        raise ResourceError(f"Document '{document_id}' not found.")
+    chunks = store.get_document_chunks(document_id)
+    return {
+        "document": summary.model_dump(),
+        "chunks": [c.model_dump(exclude={"score"}) for c in chunks],
+    }
+
+
+# 註冊 resources（具副作用；函式名稱仍可直接呼叫，方便測試）。
+mcp.resource("documents://all")(resource_all_documents)
+mcp.resource("documents://{document_id}")(resource_get_document)
