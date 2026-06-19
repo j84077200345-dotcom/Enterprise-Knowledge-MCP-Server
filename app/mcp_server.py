@@ -2,16 +2,18 @@
 
 透過 MCP 對外提供知識庫能力：
 
-  * ``search_documents`` — 混合（稠密 + BM25）chunk 搜尋,
-  * ``list_documents``   — 已索引文件的目錄,
-  * ``get_document``     — 文件層級的中繼資料,
-  * ``get_chunk``        — 單一 chunk 的完整內容 + 中繼資料,
+  * ``search_documents`` — 混合（稠密 + BM25）chunk 搜尋，
+  * ``list_documents``   — 已索引文件的目錄，
+  * ``get_document``     — 文件層級的中繼資料，
+  * ``get_chunk``        — 單一 chunk 的完整內容 + 中繼資料，
   * ``health``           — 存活檢查。
 
 並提供 MCP resources（``documents://...``）以 URI 取用文件。
 """
 
 from __future__ import annotations
+
+import logging
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ResourceError, ToolError
@@ -21,6 +23,7 @@ from app.services.retriever import get_retriever
 from app.services.vector_store import get_vector_store
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 mcp: FastMCP = FastMCP(
     name=settings.app_name,
@@ -39,7 +42,15 @@ def search_documents(query: str, top_k: int = 5) -> dict:
         query: 自然語言或關鍵字查詢（中文／英文）。
         top_k: 最多回傳的 chunk 數量。
     """
+    # 記錄工具被呼叫（含查詢字串），供 server log 驗證使用。
+    logger.info("MCP tool invoked: search_documents | query=%r top_k=%d", query, top_k)
     results = get_retriever().search(query, top_k=top_k)
+    # 記錄取回了哪些 chunk（含 chunk_id 清單）。
+    logger.info(
+        "search_documents retrieved %d chunk(s): %s",
+        len(results),
+        [r.chunk_id for r in results],
+    )
     return {"results": [r.model_dump() for r in results]}
 
 
