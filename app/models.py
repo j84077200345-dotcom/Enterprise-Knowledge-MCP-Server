@@ -30,6 +30,7 @@ class Document(BaseModel):
     size_bytes: int = Field(..., ge=0, description="已儲存檔案的位元組大小。")
     status: str = Field(default="uploaded", description="Pipeline 狀態。")
     uploaded_at: str = Field(..., description="ISO-8601 UTC 上傳時間戳記。")
+    num_chunks: int = Field(default=0, description="索引後產生的 chunk 數量（未索引為 0）。")
 
 
 class ParsedElement(BaseModel):

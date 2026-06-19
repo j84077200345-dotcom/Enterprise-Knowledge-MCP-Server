@@ -20,9 +20,7 @@ except Exception:
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.models import ALLOWED_EXTENSIONS  # noqa: E402
-from app.services.chunker import chunk_document  # noqa: E402
-from app.services.cleaner import clean_document  # noqa: E402
-from app.services.parser import get_parser  # noqa: E402
+from app.services.pipeline import index_document  # noqa: E402
 from app.services.retriever import get_retriever  # noqa: E402
 from app.services.vector_store import get_vector_store  # noqa: E402
 
@@ -41,25 +39,19 @@ def main(argv: list[str]) -> int:
     queries = list(argv[2:])
     content_type = ALLOWED_EXTENSIONS.get(path.suffix.lower(), "application/octet-stream")
 
-    # 解析 -> 清洗 -> 切塊。
-    print(f"Parsing {path.name} ...")
-    parsed = get_parser().parse(
+    # 跑完整 pipeline（解析 -> 清洗 -> 切塊 -> embedding -> 索引），
+    # 與 HTTP 上傳端點共用同一份邏輯（app/services/pipeline.py）。
+    print(f"Parsing & indexing {path.name} ...")
+    indexed = index_document(
         path=path,
         document_id=path.stem,
         filename=path.name,
         content_type=content_type,
     )
-    parsed = clean_document(parsed)
-    chunks = chunk_document(parsed)
-    print(f"Chunks: {len(chunks)}  -> indexing into Chroma ...")
-
-    # 產生 embedding 並寫入 Chroma。
     store = get_vector_store()
-    indexed = store.index_chunks(chunks)
     print(f"Indexed {indexed} chunks. Collection now holds {store.count()}.")
 
     retriever = get_retriever()
-    retriever.refresh()  # 針對更新後的 collection 重建 BM25
 
     # 用範例查詢試跑混合檢索（dense + BM25）。
     for q in queries or ["What is this document about?"]:

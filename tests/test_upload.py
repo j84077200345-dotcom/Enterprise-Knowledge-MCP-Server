@@ -1,4 +1,9 @@
-"""Step 2 測試：文件上傳、目錄（catalogue）與持久化。"""
+"""文件上傳測試：上傳、目錄（catalogue）、持久化與自動索引。
+
+上傳端點會在存檔後直接觸發索引 pipeline。為了讓這些測試保持快速且離線，
+我們用 ``get_indexer`` 依賴覆寫，把真正的 pipeline 換成不需要 Docling／模型的
+替身（stub）。pipeline 本身的端對端行為由其他測試（解析／切塊／索引）覆蓋。
+"""
 
 from __future__ import annotations
 
@@ -8,9 +13,13 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.main import app
 from app.services.document_store import DocumentStore, get_document_store
+from app.services.pipeline import get_indexer
 
-# 用幾個 bytes 代替真正的二進位文件；Step 2 不做解析。
+# 用幾個 bytes 代替真正的二進位文件；測試以 stub 取代解析，不會真的解析內容。
 PDF_BYTES = b"%PDF-1.4 fake pdf body"
+
+# 替身索引器固定回傳的 chunk 數，用來斷言狀態更新。
+STUB_NUM_CHUNKS = 7
 
 
 @pytest.fixture
@@ -20,9 +29,22 @@ def store(tmp_path):
 
 
 @pytest.fixture
-def client(store):
-    """將 document store 依賴覆寫為暫存 store 的 TestClient。"""
+def calls():
+    """記錄替身索引器被呼叫的參數，供斷言檢查。"""
+    return []
+
+
+@pytest.fixture
+def client(store, calls):
+    """TestClient：將 document store 與索引器都覆寫為測試用替身。"""
+
+    def fake_indexer(path, document_id, filename, content_type):
+        # 不跑 Docling，只記錄呼叫並回傳固定的 chunk 數。
+        calls.append((path, document_id, filename, content_type))
+        return STUB_NUM_CHUNKS
+
     app.dependency_overrides[get_document_store] = lambda: store
+    app.dependency_overrides[get_indexer] = lambda: fake_indexer
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -39,9 +61,49 @@ def test_upload_pdf_returns_metadata(client):
     assert body["filename"] == "report.pdf"
     assert body["content_type"] == "application/pdf"
     assert body["size_bytes"] == len(PDF_BYTES)
-    assert body["status"] == "uploaded"
     assert body["document_id"]
     assert body["uploaded_at"]
+
+
+def test_upload_triggers_indexing(client, calls):
+    """上傳後應觸發索引：狀態變 indexed、回報 chunk 數、索引器確實被呼叫。"""
+    body = client.post(
+        "/documents",
+        files={"file": ("report.pdf", PDF_BYTES, "application/pdf")},
+    ).json()
+
+    assert body["status"] == "indexed"
+    assert body["num_chunks"] == STUB_NUM_CHUNKS
+    # 索引器被呼叫一次，且帶的是該文件的 id / filename。
+    assert len(calls) == 1
+    _path, document_id, filename, _ctype = calls[0]
+    assert document_id == body["document_id"]
+    assert filename == "report.pdf"
+
+
+def test_upload_marks_failed_when_indexing_errors(store):
+    """索引失敗時應回 500，並把文件標記為 failed（檔案仍保留）。"""
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("docling exploded")
+
+    app.dependency_overrides[get_document_store] = lambda: store
+    app.dependency_overrides[get_indexer] = lambda: boom
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/documents",
+                files={"file": ("bad.pdf", PDF_BYTES, "application/pdf")},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 500
+    assert "Indexing failed" in response.json()["detail"]
+    # 檔案仍登錄在目錄中，但狀態為 failed。
+    docs = store.list()
+    assert len(docs) == 1
+    assert docs[0].status == "failed"
 
 
 def test_upload_rejects_unsupported_type(client):

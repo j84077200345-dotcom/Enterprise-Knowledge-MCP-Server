@@ -79,6 +79,25 @@ class DocumentStore:
 
         return document
 
+    def mark_indexed(self, document_id: str, num_chunks: int) -> Document | None:
+        """將文件標記為已索引（``status="indexed"``）並記錄 chunk 數量。"""
+        return self._update(document_id, status="indexed", num_chunks=num_chunks)
+
+    def mark_failed(self, document_id: str) -> Document | None:
+        """將文件標記為索引失敗（``status="failed"``）。"""
+        return self._update(document_id, status="failed")
+
+    def _update(self, document_id: str, **fields) -> Document | None:
+        # 就地更新指定欄位並寫回 registry；未知 id 則回傳 None。
+        with self._lock:
+            document = self._documents.get(document_id)
+            if document is None:
+                return None
+            updated = document.model_copy(update=fields)
+            self._documents[document_id] = updated
+            self._flush_registry()
+            return updated
+
     def list(self) -> list[Document]:
         """回傳所有已登錄文件（最新上傳的在前）。"""
         return sorted(
