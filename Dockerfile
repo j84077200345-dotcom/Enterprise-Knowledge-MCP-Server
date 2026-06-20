@@ -14,4 +14,5 @@ RUN pip install --upgrade pip && pip install .
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 以 shell form 啟動，讓平台（如 Zeabur）注入的 $PORT 生效；未提供時退回 8000。
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

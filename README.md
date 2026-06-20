@@ -75,6 +75,35 @@ docker compose up --build
 Brings up the app on port 8000. Chroma runs embedded in-process (no separate
 service); its data persists in the `chroma_storage` Docker volume.
 
+## Deploy to Zeabur (public URL)
+
+Zeabur auto-detects the `Dockerfile`. This is a heavy ML service (BGE-M3 ~2.2GB
+embedding model + Docling/Torch + Chroma), so it needs a plan with enough RAM
+(recommended **≥ 4 GB**) and a persistent **Volume**; the first request is slow
+while models download.
+
+1. Push this repo to GitHub.
+2. Zeabur → **Create Project** → **Add Service → Deploy from GitHub** → pick this repo
+   (it builds from the `Dockerfile`).
+3. **Volumes** → add a volume mounted at `/data` (keeps the index, uploaded files,
+   and downloaded models across redeploys).
+4. **Variables** → set:
+   ```
+   UPLOAD_DIR=/data/uploads
+   CHROMA_PERSIST_DIR=/data/chroma_storage
+   HF_HOME=/data/hf_cache
+   ```
+   (The platform injects `$PORT`; the Dockerfile already honours it.)
+5. **Networking** → Generate Domain → `https://<your>.zeabur.app`.
+
+After deploy:
+
+- Health check: `https://<your>.zeabur.app/health`
+- Remote MCP endpoint: `https://<your>.zeabur.app/mcp`
+- API docs (Swagger UI): `https://<your>.zeabur.app/docs`
+
+Point Claude Desktop / Claude Code at the `/mcp` URL to use the deployed server.
+
 ## Parsing & OCR
 
 > 提醒：OCR 是在解析時對每張圖跑，26 張圖會增加數十秒解析時間。若某類文件不需要，可在 `.env` 設 `OCR_IMAGES=false` 關閉。
