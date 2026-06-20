@@ -15,4 +15,5 @@ chroma_storage/
 *.log
 .idea/
 .vscode/
-README.md
+# 注意：不要忽略 README.md —— Dockerfile 會 COPY 它，且 pyproject.toml 的
+# readme = "README.md" 在 build（pip install .）時需要它。
