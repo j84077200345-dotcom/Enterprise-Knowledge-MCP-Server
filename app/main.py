@@ -9,10 +9,12 @@ from __future__ import annotations
 import logging
 
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 
 from app import __version__
 from app.api.documents import router as documents_router
 from app.config import get_settings
+from app.landing import render_landing_page
 from app.mcp_server import mcp
 
 settings = get_settings()
@@ -30,6 +32,19 @@ def create_app() -> FastAPI:
         version=__version__,
         lifespan=mcp_app.lifespan,
     )
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    async def landing() -> HTMLResponse:
+        """首頁：專案介紹 + 入口連結 + 動態列出 MCP tools／resources。"""
+        return HTMLResponse(
+            render_landing_page(
+                app_name=settings.app_name,
+                version=__version__,
+                tools=await mcp.list_tools(),
+                resources=await mcp.list_resources(),
+                templates=await mcp.list_resource_templates(),
+            )
+        )
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:
